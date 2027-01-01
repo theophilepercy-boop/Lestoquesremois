@@ -537,36 +537,14 @@ async function fetchWithTimeout(url, ms = 12000) {
 }
 
 async function scrapeRecipe(url) {
-  // Cas spécial jow.fr : API publique jow
-  if (url.includes('jow.fr/recipes/')) {
-    try {
-      const slug = url.split('/recipes/')[1].split('?')[0];
-      // L'ID jow est la dernière partie après le dernier tiret
-      const id = slug.split('-').pop();
-      // On essaie plusieurs endpoints connus
-      const apiCandidates = [
-        `https://api.jow.fr/public/recipe/${slug}`,
-        `https://api.jow.fr/public/recipe/${id}`,
-        `https://www.jow.fr/api/recipes/${slug}`,
-      ];
-      for (const apiUrl of apiCandidates) {
-        try {
-          const proxied = `https://api.allorigins.win/raw?url=${encodeURIComponent(apiUrl)}`;
-          const res = await fetchWithTimeout(proxied, 12000);
-          if (!res.ok) continue;
-          const json = await res.json();
-          // Valide que c'est bien une recette avec des ingrédients
-          const hasIngs = (json?.constituents || json?.ingredients || json?.recipeIngredients || []).length > 0;
-          if (json && (json.name || json.title) && hasIngs) {
-            return _finalizeRecipe(_normalizeJowRecipe(json), url);
-          }
-        } catch(_) {}
-      }
-    } catch(_) {}
-    // Si l'API échoue, on tombe dans le scraping HTML normal
-  }
+  // Les pages jow.fr contiennent des données JSON-LD standard : le scraping HTML ci-dessous suffit.
+  // On retire les paramètres de suivi (?backUrl=...) qui n'influencent pas la recette.
+  if (url.includes('jow.fr/recipes/')) url = url.split('?')[0].split('#')[0];
 
   const proxies = [
+    // 1. Notre propre fonction serveur (Vercel) — fiable, pas de tiers
+    `/api/fetch?url=${encodeURIComponent(url)}`,
+    // 2. Proxies publics en secours (souvent hors service)
     `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
     `https://corsproxy.io/?${encodeURIComponent(url)}`,
     `https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(url)}`,

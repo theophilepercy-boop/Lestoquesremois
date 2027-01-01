@@ -1031,7 +1031,7 @@ function buildMenuDD(recipeId) {
   ];
   let html = '';
   for (const sec of sections) {
-    const taken = new Set(state.menu.filter(e => e.weekKey === sec.key).map(e => `${e.day}-${e.meal}`));
+    const taken = new Set(state.menu.filter(e => e.weekKey === sec.key && menuWho(e) === 'adulte').map(e => `${e.day}-${e.meal}`));
     const avail = [];
     for (let d = 0; d < 7; d++) for (const m of MEALS) if (!taken.has(`${d}-${m}`)) avail.push([d, m]);
     if (avail.length === 0) continue;
@@ -1115,7 +1115,7 @@ function openMenuModal(recipeId) {
   const nextWeek = addWeeks(thisWeek, 1);
 
   function availSlots(weekKey) {
-    const taken = new Set(state.menu.filter(e => e.weekKey === weekKey).map(e => `${e.day}-${e.meal}`));
+    const taken = new Set(state.menu.filter(e => e.weekKey === weekKey && menuWho(e) === 'adulte').map(e => `${e.day}-${e.meal}`));
     const avail = [];
     for (let d = 0; d < 7; d++) for (const m of MEALS) if (!taken.has(`${d}-${m}`)) avail.push({ d, m });
     return avail;
@@ -2084,12 +2084,17 @@ function saveNewIngredient() {
 // ═══════════════════════════════════════════════════════
 // MENU — RENDER
 // ═══════════════════════════════════════════════════════
+// Groupes du menu. Les anciens créneaux sans "who" appartiennent au groupe Adulte.
+const MENU_GROUPS = [
+  { key: 'adulte', label: 'Adulte', icon: '🧑' },
+  { key: 'enfant', label: 'Enfant', icon: '🧒' }
+];
+function menuWho(entry) { return entry.who || 'adulte'; }
+function menuGroupLabel(who) { return (MENU_GROUPS.find(g => g.key === who) || MENU_GROUPS[0]).label; }
+
 function renderMenu() {
   const el = document.getElementById('section-menu');
   const weekKey = state.currentMenuWeek;
-  const dates = getWeekDates(weekKey);
-  const weekEntries = state.menu.filter(e => e.weekKey === weekKey);
-  const isMobile = window.innerWidth <= 600;
 
   const header = `
     <div class="section-header">
@@ -2100,6 +2105,19 @@ function renderMenu() {
       </div>
       <button class="btn-secondary" onclick="goToCurrentWeek()">Aujourd'hui</button>
     </div>`;
+
+  el.innerHTML = header + MENU_GROUPS.map(g => `
+    <div class="menu-group">
+      <h3 class="menu-group-title">${g.icon} ${g.label}</h3>
+      ${_menuGroupHTML(weekKey, g.key)}
+    </div>`).join('');
+}
+
+// Grille (ou liste sur mobile) d'une semaine pour un groupe (adulte / enfant)
+function _menuGroupHTML(weekKey, who) {
+  const dates = getWeekDates(weekKey);
+  const weekEntries = state.menu.filter(e => e.weekKey === weekKey && menuWho(e) === who);
+  const isMobile = window.innerWidth <= 600;
 
   if (isMobile) {
     // Vue mobile : liste verticale jour par jour
@@ -2127,7 +2145,7 @@ function renderMenu() {
             <button class="menu-mobile-del" onclick="event.stopPropagation();removeMenuEntry('${entry.id}')">✕</button>
           </div>`;
         } else {
-          return `<button class="menu-mobile-meal empty" onclick="openMenuSlotPicker('${weekKey}',${i},'${meal}')">
+          return `<button class="menu-mobile-meal empty" onclick="openMenuSlotPicker('${weekKey}',${i},'${meal}','${who}')">
             <span>${MEAL_ICONS[meal]} ${meal}</span>
             <span class="menu-mobile-add">+ Ajouter</span>
           </button>`;
@@ -2137,7 +2155,7 @@ function renderMenu() {
       return `<div class="menu-mobile-day-block">${dayLabel}${meals}</div>`;
     }).join('');
 
-    el.innerHTML = header + `<div class="menu-mobile-list">${days}</div>`;
+    return `<div class="menu-mobile-list">${days}</div>`;
   } else {
     // Vue desktop : grille 7 colonnes
     const dayHeaders = dates.map((d, i) =>
@@ -2170,14 +2188,14 @@ function renderMenu() {
           gridRows += `
             <div class="menu-cell">
               <div class="menu-cell-empty">
-                <button class="btn-add-slot" title="Ajouter un repas" onclick="openMenuSlotPicker('${weekKey}',${day},'${meal}')">+</button>
+                <button class="btn-add-slot" title="Ajouter un repas" onclick="openMenuSlotPicker('${weekKey}',${day},'${meal}','${who}')">+</button>
               </div>
             </div>`;
         }
       }
     }
 
-    el.innerHTML = header + `
+    return `
       <div class="menu-grid-container">
         <div class="menu-grid">
           <div class="menu-grid-corner"></div>
@@ -2204,7 +2222,7 @@ function openMenuEntryOptions(entryId) {
   const recipe = entry.recipeId ? state.recipes.find(r => r.id === entry.recipeId) : null;
   const label = recipe ? recipe.title : (entry.customTitle || 'Repas');
   showModal({
-    title: `${DAYS_FR[entry.day]} ${MEAL_ICONS[entry.meal]} ${entry.meal}`,
+    title: `${menuGroupLabel(menuWho(entry))} — ${DAYS_FR[entry.day]} ${MEAL_ICONS[entry.meal]} ${entry.meal}`,
     body: `
       <p style="font-size:15px;font-weight:600;margin-bottom:16px;">${label}</p>
       ${recipe ? `<button class="btn-secondary" style="width:100%;margin-bottom:8px;" onclick="openRecipeDetail('${recipe.id}')">👁 Voir la recette</button>` : ''}
@@ -2221,16 +2239,13 @@ function removeMenuEntry(id) {
   showToast('Créneau supprimé', 'info');
 }
 
-function openMenuSlotPicker(weekKey, day, meal) {
-  const pickerSearch = document.createElement('input');
-  let searchTerm = '';
-
+function openMenuSlotPicker(weekKey, day, meal, who = 'adulte') {
   const buildPickerHTML = (term) => {
     const filtered = state.recipes
       .filter(r => !term || r.title.toLowerCase().includes(term.toLowerCase()))
       .slice(0, 20);
     return filtered.map(r => `
-      <div class="recipe-picker-item" onclick="addMenuEntryFromPicker('${r.id}','${weekKey}',${day},'${meal}')">
+      <div class="recipe-picker-item" onclick="addMenuEntryFromPicker('${r.id}','${weekKey}',${day},'${meal}','${who}')">
         ${r.image
           ? `<img class="recipe-picker-img" src="${r.image}" onerror="this.outerHTML='<div class=\\'recipe-picker-no-img\\'>🍽️</div>'">`
           : '<div class="recipe-picker-no-img">🍽️</div>'}
@@ -2239,30 +2254,30 @@ function openMenuSlotPicker(weekKey, day, meal) {
   };
 
   showModal({
-    title: `${DAYS_FR[day]} — ${MEAL_ICONS[meal]} ${meal}`,
+    title: `${menuGroupLabel(who)} — ${DAYS_FR[day]} — ${MEAL_ICONS[meal]} ${meal}`,
     body: `
       <div class="search-wrapper" style="margin-bottom:14px;">
         <span class="search-icon">🔍</span>
         <input id="picker-search" class="search-input" type="text" placeholder="Rechercher une recette…"
-               oninput="refreshRecipePicker(this.value,'${weekKey}',${day},'${meal}')">
+               oninput="refreshRecipePicker(this.value,'${weekKey}',${day},'${meal}','${who}')">
       </div>
       <div class="recipe-picker-list" id="recipe-picker-list">${buildPickerHTML('')}</div>
       <div class="recipe-picker-custom">
         <input id="custom-meal-input" class="form-input" style="flex:1;" type="text" placeholder="Ou saisir un repas libre…">
-        <button class="btn-green" onclick="addCustomMenuEntry('${weekKey}',${day},'${meal}')">Ajouter</button>
+        <button class="btn-green" onclick="addCustomMenuEntry('${weekKey}',${day},'${meal}','${who}')">Ajouter</button>
       </div>`,
     footer: `<button class="btn-secondary" onclick="hideModal()">Annuler</button>`
   });
 }
 
-function refreshRecipePicker(term, weekKey, day, meal) {
+function refreshRecipePicker(term, weekKey, day, meal, who = 'adulte') {
   const el = document.getElementById('recipe-picker-list');
   if (!el) return;
   const filtered = state.recipes
     .filter(r => !term || r.title.toLowerCase().includes(term.toLowerCase()))
     .slice(0, 20);
   el.innerHTML = filtered.map(r => `
-    <div class="recipe-picker-item" onclick="addMenuEntryFromPicker('${r.id}','${weekKey}',${day},'${meal}')">
+    <div class="recipe-picker-item" onclick="addMenuEntryFromPicker('${r.id}','${weekKey}',${day},'${meal}','${who}')">
       ${r.image
         ? `<img class="recipe-picker-img" src="${r.image}" onerror="this.outerHTML='<div class=\\'recipe-picker-no-img\\'>🍽️</div>'">`
         : '<div class="recipe-picker-no-img">🍽️</div>'}
@@ -2270,8 +2285,8 @@ function refreshRecipePicker(term, weekKey, day, meal) {
     </div>`).join('') || `<p class="text-light text-small" style="padding:12px;">Aucune recette trouvée</p>`;
 }
 
-function addMenuEntryFromPicker(recipeId, weekKey, day, meal) {
-  state.menu.push({ id: uid(), weekKey, day: parseInt(day), meal, recipeId, customTitle: null });
+function addMenuEntryFromPicker(recipeId, weekKey, day, meal, who = 'adulte') {
+  state.menu.push({ id: uid(), weekKey, day: parseInt(day), meal, who, recipeId, customTitle: null });
   saveState();
   hideModal();
   renderMenu();
@@ -2279,11 +2294,11 @@ function addMenuEntryFromPicker(recipeId, weekKey, day, meal) {
   showToast(`📅 ${r?.title || 'Recette'} ajoutée au menu`, 'success');
 }
 
-function addCustomMenuEntry(weekKey, day, meal) {
+function addCustomMenuEntry(weekKey, day, meal, who = 'adulte') {
   const input = document.getElementById('custom-meal-input');
   const title = input?.value?.trim();
   if (!title) { showToast('Entrez un nom', 'error'); return; }
-  state.menu.push({ id: uid(), weekKey, day: parseInt(day), meal, recipeId: null, customTitle: title });
+  state.menu.push({ id: uid(), weekKey, day: parseInt(day), meal, who, recipeId: null, customTitle: title });
   saveState();
   hideModal();
   renderMenu();

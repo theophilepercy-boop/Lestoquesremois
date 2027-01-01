@@ -1178,6 +1178,19 @@ textarea.form-input { resize: vertical; min-height: 100px; }
   padding-bottom: 8px;
 }
 
+/* Groupes Adulte / Enfant */
+.menu-group + .menu-group {
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border-light);
+}
+.menu-group-title {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text);
+  margin: 0 0 12px;
+}
+
 .menu-grid {
   display: grid;
   grid-template-columns: 80px repeat(7, 1fr);
